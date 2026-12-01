@@ -5,6 +5,7 @@ import {
   AccountSignature,
   Address,
   buildTokenTransactionModeExamples,
+  HongbaoMethods,
   IdlName,
   IdlProvider,
   Network,
@@ -18,6 +19,7 @@ import {
 } from "../dist/index.js";
 
 const tokenProvider = new IdlProvider(IdlName.Token);
+const hongbaoProvider = new IdlProvider(IdlName.Hongbao);
 const accountProvider = new IdlProvider(IdlName.Account);
 const token = new Address(new Uint8Array(20).fill(1));
 const owner = new Address(new Uint8Array(20).fill(2));
@@ -88,15 +90,6 @@ test("TokenMethods covers every token IDL instruction", () => {
       issuerSignature: new Signature(SignatureKind.ED25519, new Uint8Array(64)),
     })],
     ["ClaimFaucet", TokenMethods.claimFaucet({ ...entryOptions, claimer: owner })],
-    ["CreateEqualHongbao", TokenMethods.createEqualHongbao({ ...entryOptions, creator: owner, token, totalAmount: 10n, claimCount: 2n, rules: {} })],
-    ["CreateLuckyHongbao", TokenMethods.createLuckyHongbao({ ...entryOptions, creator: owner, token, totalAmount: 10n, claimCount: 2n, rules: {} })],
-    ["CreateCredentialHongbao", TokenMethods.createCredentialHongbao({ ...entryOptions, creator: owner, token, totalAmount: 10n, claimCount: 2n, allocation: "Equal", credentialIds: ["kyc", "accredited"] })],
-    ["CreateSftHongbao", TokenMethods.createSftHongbao({ ...entryOptions, creator: owner, token, totalAmount: 10n, claimCount: 2n, allocation: "Equal", sft: other, minAmount: 1n })],
-    ["ClaimHongbao", TokenMethods.claimHongbao({ ...entryOptions, claimant: owner, hongbaoId: other })],
-    ["RefundHongbao", TokenMethods.refundHongbao({ ...entryOptions, hongbaoId: other })],
-    ["ScheduleHongbaoRefund", TokenMethods.scheduleHongbaoRefund({ ...entryOptions, hongbaoId: other })],
-    ["RunHongbaoRefund", TokenMethods.runHongbaoRefund({ ...entryOptions, hongbaoId: other })],
-    ["RunHongbaoCleanup", TokenMethods.runHongbaoCleanup({ ...entryOptions, hongbaoId: other })],
     ["CreateVesting", TokenMethods.createVesting({
       ...entryOptions, creator: owner, token, startAtMs: 1n,
       recipients: [{ recipient: other, totalAmount: 10n, initialAmount: 1n, periodSeconds: 60n, periods: 9n, amountPerPeriod: 1n }],
@@ -111,10 +104,6 @@ test("TokenMethods covers every token IDL instruction", () => {
     ["Metadata", TokenMethods.metadata({ token })],
     ["Compliance", TokenMethods.compliance({ token })],
     ["FaucetCooldownRemaining", TokenMethods.faucetCooldownRemaining({ account: owner })],
-    ["HongbaoMessage", TokenMethods.hongbaoMessage({ hongbaoId: other })],
-    ["HongbaoInfo", TokenMethods.hongbaoInfo({ hongbaoId: other })],
-    ["HongbaoSettlement", TokenMethods.hongbaoSettlement({ hongbaoId: other })],
-    ["CanClaimHongbao", TokenMethods.canClaimHongbao({ hongbaoId: other, claimant: owner })],
     ["VestingInfo", TokenMethods.vestingInfo({ vestingId: other })],
     ["VestingClaimable", TokenMethods.vestingClaimable({ vestingId: other, recipient: owner })],
   ]);
@@ -128,6 +117,47 @@ test("TokenMethods covers every token IDL instruction", () => {
     assert.ok(instruction instanceof Uint8Array);
     assert.equal(tokenProvider.decodeAny(instruction).method, name);
   }
+});
+
+test("HongbaoMethods covers every Hongbao IDL instruction", () => {
+  const prize = { variant: "Token", value: { asset: token } };
+  const entries = new Map([
+    ["CreateEqualHongbao", HongbaoMethods.createEqualHongbao({ ...entryOptions, creator: owner, prize, totalAmount: 10n, claimCount: 2n, rules: {} })],
+    ["CreateLuckyHongbao", HongbaoMethods.createLuckyHongbao({ ...entryOptions, creator: owner, prize, totalAmount: 10n, claimCount: 2n, rules: {} })],
+    ["CreateCredentialHongbao", HongbaoMethods.createCredentialHongbao({ ...entryOptions, creator: owner, prize, totalAmount: 10n, claimCount: 2n, allocation: "Equal", credentialIds: ["kyc", "accredited"] })],
+    ["CreateSftHongbao", HongbaoMethods.createSftHongbao({ ...entryOptions, creator: owner, prize, totalAmount: 10n, claimCount: 2n, allocation: "Equal", sft: other, minAmount: 1n })],
+    ["ClaimHongbao", HongbaoMethods.claimHongbao({ ...entryOptions, claimant: owner, hongbaoId: other })],
+    ["RefundHongbao", HongbaoMethods.refundHongbao({ ...entryOptions, hongbaoId: other })],
+    ["ScheduleHongbaoRefund", HongbaoMethods.scheduleHongbaoRefund({ ...entryOptions, hongbaoId: other })],
+    ["RunHongbaoRefund", HongbaoMethods.runHongbaoRefund({ ...entryOptions, hongbaoId: other })],
+    ["RunHongbaoCleanup", HongbaoMethods.runHongbaoCleanup({ ...entryOptions, hongbaoId: other })],
+  ]);
+  const views = new Map([
+    ["HongbaoMessage", HongbaoMethods.hongbaoMessage({ hongbaoId: other })],
+    ["HongbaoInfo", HongbaoMethods.hongbaoInfo({ hongbaoId: other })],
+    ["HongbaoSettlement", HongbaoMethods.hongbaoSettlement({ hongbaoId: other })],
+    ["CanClaimHongbao", HongbaoMethods.canClaimHongbao({ hongbaoId: other, claimant: owner })],
+  ]);
+
+  assert.equal(entries.size + views.size, hongbaoProvider.methodNames.length);
+  for (const [name, tx] of entries) {
+    assert.ok(tx instanceof Transaction);
+    const decoded = hongbaoProvider.decodeAny(tx.instructions[0]);
+    assert.equal(decoded.appId, 13);
+    assert.equal(decoded.method, name);
+  }
+  for (const [name, instruction] of views) {
+    assert.equal(hongbaoProvider.decodeAny(instruction).method, name);
+  }
+
+  const legacy = TokenMethods.createEqualHongbao({
+    ...entryOptions, creator: owner, token, totalAmount: 10n, claimCount: 2n, rules: {},
+  });
+  assert.deepEqual(legacy.instructions, entries.get("CreateEqualHongbao").instructions);
+  assert.equal(entries.get("ClaimHongbao").payer, null);
+  const decoded = hongbaoProvider.decodeAny(entries.get("CreateEqualHongbao").instructions[0]);
+  assert.equal(decoded.args.prize.variant, "Token");
+  assert.ok(decoded.args.prize.value.asset.equals(token));
 });
 
 test("AccountMethods covers every account IDL instruction", () => {

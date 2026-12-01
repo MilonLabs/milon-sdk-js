@@ -531,9 +531,26 @@ test("IdlRegistry registers bundled IDLs by default", () => {
       "social",
       "funds",
       "commission",
+      "hongbao",
       "demo",
     ],
   );
+});
+
+test("IdlRegistry decodes HongbaoCreated with the Rust type tag and typed prize", () => {
+  const serializer = new Postcard.PostcardSerializer();
+  serializer.serializeU64(4232758973818914431n);
+  serializer.serializeFixedBytes(new Uint8Array(20).fill(1));
+  serializer.serializeFixedBytes(new Uint8Array(20).fill(2));
+  serializer.serializeU32(0); // HongbaoPrize::Token
+  const asset = new Address(new Uint8Array(20).fill(3));
+  serializer.serializeFixedBytes(asset.bytes);
+
+  const decoded = new IdlRegistry().decodeEventData(serializer.toUint8Array());
+  assert.equal(decoded.appName, "hongbao");
+  assert.equal(decoded.eventName, "HongbaoCreated");
+  assert.equal(decoded.value.prize.variant, "Token");
+  assert.ok(decoded.value.prize.value.asset.equals(asset));
 });
 
 test("IdlRegistry decodes the bundled Token GasCharged event", () => {

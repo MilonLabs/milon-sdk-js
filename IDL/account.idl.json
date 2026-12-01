@@ -302,7 +302,7 @@
       "kind": "view",
       "name": "ListSigners",
       "returns": {
-        "type": "tuple<Account,vec<tuple<PublicKey,u8,u8>>>"
+        "type": "tuple<Account,vec<tuple<SignerIdentity,u8,u8>>>"
       }
     },
     {
@@ -328,7 +328,7 @@
       "kind": "view",
       "name": "ResolveSigners",
       "returns": {
-        "type": "vec<PublicKey>"
+        "type": "vec<SignerIdentity>"
       }
     },
     {
@@ -396,8 +396,8 @@
     {
       "fields": [
         {
-          "name": "pubkey",
-          "type": "PublicKey"
+          "name": "identity",
+          "type": "SignerIdentity"
         },
         {
           "name": "weight",
@@ -418,6 +418,63 @@
       "kind": "struct",
       "name": "ResolvePolicy",
       "typeTag": "15157821980119277780"
+    },
+    {
+      "kind": "enum",
+      "name": "SignerIdentity",
+      "typeTag": "616191258765625645",
+      "variants": [
+        {
+          "fields": [
+            {
+              "name": "0",
+              "type": "array<u8;33>"
+            }
+          ],
+          "kind": "tuple",
+          "name": "Secp256k1"
+        },
+        {
+          "fields": [
+            {
+              "name": "0",
+              "type": "B256"
+            }
+          ],
+          "kind": "tuple",
+          "name": "Ed25519"
+        },
+        {
+          "fields": [
+            {
+              "name": "0",
+              "type": "array<u8;48>"
+            }
+          ],
+          "kind": "tuple",
+          "name": "Bls12381"
+        },
+        {
+          "fields": [
+            {
+              "name": "0",
+              "type": "array<u8;897>"
+            }
+          ],
+          "kind": "tuple",
+          "name": "FnDsa512"
+        },
+        {
+          "fields": [
+            {
+              "name": "address_seed",
+              "type": "B256"
+            }
+          ],
+          "kind": "struct",
+          "name": "Keyless"
+        }
+      ]
     },
     {
       "fields": [

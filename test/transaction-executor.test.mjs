@@ -38,6 +38,7 @@ import {
   getChainId,
   getChainState,
   getAccount,
+  getBlockByHeight,
   getEndPoint,
   getResource,
   get_access_value,
@@ -735,13 +736,17 @@ test("Block proof identifiers, hash, BCS, and constructor validation work", () =
   const block = new Block({
     number: 7n,
     epoch: 3n,
+    slot: 300n,
     prevHash: new Uint8Array(32).fill(1),
     stateHash: new Uint8Array(32).fill(2),
+    membershipHash: new Uint8Array(32).fill(4),
     txRoot: new Uint8Array(32).fill(3),
     txCount: 1,
     timestamp: 99n,
+    chainId: 10010n,
   });
-  assert.equal(block.hash.length, 32);
+  // BLAKE3 fixture for the Rust v2 header preimage with chain ID 10010.
+  assert.equal(bytesToHex(block.hash), "36127360b991d11adbcb17af4741a1f9c149119001f4d2c3c57445007a9b7017");
   assert.equal(Block.hash(block).length, 32);
   assert.notEqual(
     bytesToHex(Block.hash(block)),
@@ -751,6 +756,8 @@ test("Block proof identifiers, hash, BCS, and constructor validation work", () =
   const decoded = Bcs.deserializeBcs(block.bcsToBytes(), Block);
   assert.equal(decoded.number, 7n);
   assert.equal(decoded.epoch, 3n);
+  assert.equal(decoded.slot, 300n);
+  assert.deepEqual(decoded.membershipHash, block.membershipHash);
   assert.equal(decoded.timestamp, 99n);
   assert.equal(decoded.txCount, 1);
   assert.deepEqual(decoded.txRoot, new Uint8Array(32).fill(3));
@@ -759,6 +766,7 @@ test("Block proof identifiers, hash, BCS, and constructor validation work", () =
       new Block({
         number: 1n,
         epoch: 0n,
+        slot: 0n,
         prevHash: new Uint8Array(31),
         stateHash: new Uint8Array(32),
         txRoot: new Uint8Array(32),
@@ -794,6 +802,8 @@ test("Invoke wire helpers round trip chain/account/event payloads", async () => 
   currentHeadBytes.serializeU64(chainHead.timestampMsecs);
   currentHeadBytes.serializeFixedBytes(new Uint8Array(32).fill(8));
   const currentHead = ChainHead.fromPostcard(currentHeadBytes.toUint8Array());
+  assert.deepEqual(currentHead.genesisHash, new Uint8Array(32).fill(8));
+  assert.equal(currentHead.toJSON().genesis_hash, "08".repeat(32));
   assert.deepEqual(currentHead.stateHash, new Uint8Array(32).fill(8));
   assert.equal(currentHead.toJSON().state_hash, "08".repeat(32));
 
@@ -806,6 +816,7 @@ test("Invoke wire helpers round trip chain/account/event payloads", async () => 
   const account = AccountView.fromPostcard(accountBytes.toUint8Array());
   assert.equal(account.address.equals(address), true);
   assert.deepEqual(account.pubkeysBs58, ["pk1", "pk2"]);
+  assert.equal(account.signers, undefined);
 
   const eventsRequest = new EventsByTxHashRequest({
     txHash: new Uint8Array(32).fill(9),
@@ -839,6 +850,43 @@ test("Invoke wire helpers round trip chain/account/event payloads", async () => 
   assert.equal(events.events[0].txIndex, 5);
   assert.equal(events.events[0].typeTag, 7n);
   assert.equal(bytesToHex(events.events[0].data), "07010203");
+});
+
+test("get_account decodes Rust signer identity tags and preserves indexes and weights", () => {
+  const body = new Postcard.PostcardSerializer();
+  body.serializeFixedBytes(address.bytes);
+  body.serializeU8(3);
+  body.serializeU32(5);
+  // Match the fixture in milon_api_wire's account response test.
+  const identities = [
+    ["SECP256K1", 33],
+    ["ED25519", 32],
+    ["BLS12381", 48],
+    ["FN_DSA512", 897],
+    ["keyless", 32],
+  ];
+  for (const [tag, [, length]] of identities.entries()) {
+    body.serializeU8(2 * tag);
+    body.serializeU8(tag + 1);
+    body.serializeU32(tag);
+    body.serializeFixedBytes(new Uint8Array(length).fill(7));
+  }
+  const decoded = deserializeRpcBody(RpcMethodEnum.get_account, body.toUint8Array());
+  assert.equal(decoded.threshold, 3);
+  for (const [tag, [kind, length]] of identities.entries()) {
+    const { index, weight, identity } = decoded.signers[tag];
+    assert.equal(index, 2 * tag);
+    assert.equal(weight, tag + 1);
+    if (kind === "keyless") {
+      assert.equal(identity.kind, "keyless");
+      assert.deepEqual(identity.addressSeed, new Uint8Array(length).fill(7));
+    } else {
+      assert.equal(identity.kind, "publicKey");
+      assert.equal(identity.publicKey.kind, kind);
+      assert.deepEqual(identity.publicKey.bytes, new Uint8Array(length).fill(7));
+    }
+  }
+  assert.equal(decoded.pubkeysBs58.length, 4);
 });
 
 // Verifies that ClientHandler sends the expected JSON request payload.
@@ -1109,18 +1157,22 @@ test("getTxHistoryProof sends method 60 and decodes the current Rust proof", asy
   const proofBytes = new Postcard.PostcardSerializer();
   proofBytes.serializeU64(12n);
   proofBytes.serializeU64(3n);
+  proofBytes.serializeU64(300n);
   proofBytes.serializeFixedBytes(new Uint8Array(32).fill(1));
   proofBytes.serializeFixedBytes(new Uint8Array(32).fill(2));
   proofBytes.serializeFixedBytes(new Uint8Array(32).fill(3));
+  proofBytes.serializeFixedBytes(new Uint8Array(32).fill(6));
   proofBytes.serializeFixedBytes(new Uint8Array(32).fill(4));
   proofBytes.serializeU32(2);
   proofBytes.serializeU64(999n);
+  const blockBytes = proofBytes.toUint8Array();
   proofBytes.serializeU32(1);
   proofBytes.serializeU32(1);
   proofBytes.serializeFixedBytes(new Uint8Array(32).fill(5));
   proofBytes.serializeBytes(Uint8Array.from([9, 8, 7]));
 
   let capturedBody;
+  let responseBody = proofBytes.toUint8Array();
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (_endpoint, init) => {
     capturedBody = new Uint8Array(init.body);
@@ -1129,7 +1181,7 @@ test("getTxHistoryProof sends method 60 and decodes the current Rust proof", asy
         return {
           request_id: 1,
           status: 0,
-          body: Array.from(proofBytes.toUint8Array()),
+          body: Array.from(responseBody),
         };
       },
     };
@@ -1139,8 +1191,13 @@ test("getTxHistoryProof sends method 60 and decodes the current Rust proof", asy
     assert.equal(proof instanceof TxHistoryInclusionProof, true);
     assert.equal(proof.block.number, 12n);
     assert.equal(proof.block.epoch, 3n);
+    assert.equal(proof.block.slot, 300n);
+    assert.deepEqual(proof.block.hash, new Uint8Array(32).fill(1));
+    assert.deepEqual(proof.block.membershipHash, new Uint8Array(32).fill(6));
+    assert.deepEqual(proof.block.txRoot, new Uint8Array(32).fill(4));
     assert.equal(proof.block.txCount, 2);
     assert.equal(proof.index, 1);
+    assert.deepEqual(proof.siblings, [new Uint8Array(32).fill(5)]);
     assert.deepEqual(proof.history, Uint8Array.from([9, 8, 7]));
 
     const request = new Postcard.PostcardDeserializer(capturedBody);
@@ -1150,6 +1207,21 @@ test("getTxHistoryProof sends method 60 and decodes the current Rust proof", asy
     assert.deepEqual(body.deserializeBytes(), txId);
     body.assertEnd();
     request.assertEnd();
+
+    responseBody = blockBytes;
+    const block = await getBlockByHeight(Network.DEVNET, 12n);
+    assert.deepEqual(block.body.toJSON(), {
+      number: "12",
+      epoch: "3",
+      slot: "300",
+      hash: "01".repeat(32),
+      prev_hash: "02".repeat(32),
+      state_hash: "03".repeat(32),
+      membership_hash: "06".repeat(32),
+      tx_root: "04".repeat(32),
+      tx_count: 2,
+      timestamp: "999",
+    });
   } finally {
     globalThis.fetch = previousFetch;
   }

@@ -724,9 +724,9 @@
           "type": "u32"
         },
         {
-          "name": "token",
+          "name": "prize",
           "role": "input",
-          "type": "Address"
+          "type": "HongbaoPrize"
         },
         {
           "name": "total_amount",
@@ -1146,9 +1146,20 @@
       "typeTag": "14805218812742557103"
     },
     {
+      "fields": [
+        {
+          "name": "count",
+          "type": "option<u32>"
+        }
+      ],
+      "kind": "struct",
+      "name": "CommunityMemberCount",
+      "typeTag": "15606911921201842932"
+    },
+    {
       "kind": "enum",
       "name": "HongbaoAllocation",
-      "typeTag": "12559390919027217581",
+      "typeTag": "15274201522340999007",
       "variants": [
         {
           "fields": [],
@@ -1159,6 +1170,23 @@
           "fields": [],
           "kind": "unit",
           "name": "Lucky"
+        }
+      ]
+    },
+    {
+      "kind": "enum",
+      "name": "HongbaoPrize",
+      "typeTag": "1808264402603946323",
+      "variants": [
+        {
+          "fields": [
+            {
+              "name": "asset",
+              "type": "Address"
+            }
+          ],
+          "kind": "struct",
+          "name": "Token"
         }
       ]
     },
@@ -1273,6 +1301,11 @@
       "name": "_SponsoredFollowUsed",
       "type": "bool",
       "typeTag": "14785269867199075517"
+    },
+    {
+      "name": "_CommunityMemberCount",
+      "type": "CommunityMemberCount",
+      "typeTag": "15606911921201842932"
     }
   ],
   "constants": [
@@ -1472,61 +1505,67 @@
     },
     {
       "code": 2596,
+      "message": "Transparent HongbaoError",
+      "name": "HongbaoError",
+      "transparent": true
+    },
+    {
+      "code": 2597,
       "message": "community hongbao not found: {0:?}",
       "name": "CommunityHongbaoNotFound"
     },
     {
-      "code": 2597,
+      "code": 2598,
       "message": "the community owner cannot leave",
       "name": "CannotLeaveCommunityOwner"
     },
     {
-      "code": 2598,
+      "code": 2599,
       "message": "community is dissolved: {0}",
       "name": "CommunityDissolved"
     },
     {
-      "code": 2599,
+      "code": 2600,
       "message": "cannot follow yourself",
       "name": "CannotFollowSelf"
     },
     {
-      "code": 2600,
+      "code": 2601,
       "message": "already following: {0:?}",
       "name": "AlreadyFollowing"
     },
     {
-      "code": 2601,
+      "code": 2602,
       "message": "not following: {0:?}",
       "name": "NotFollowing"
     },
     {
-      "code": 2602,
+      "code": 2603,
       "message": "follow sponsor funding amount must be positive",
       "name": "InvalidFollowSponsorAmount"
     },
     {
-      "code": 2603,
+      "code": 2604,
       "message": "invalid follow sponsor address: {0:?}",
       "name": "InvalidFollowSponsor"
     },
     {
-      "code": 2604,
+      "code": 2605,
       "message": "follow sponsor not found: {0:?}",
       "name": "FollowSponsorNotFound"
     },
     {
-      "code": 2605,
+      "code": 2606,
       "message": "follow sponsorship has already been used for this pair",
       "name": "FollowSponsorshipAlreadyUsed"
     },
     {
-      "code": 2606,
+      "code": 2607,
       "message": "follow sponsor owner required: {0:?}",
       "name": "FollowSponsorOwnerRequired"
     },
     {
-      "code": 2607,
+      "code": 2608,
       "message": "follow sponsor is closed: {0:?}",
       "name": "FollowSponsorClosed"
     }

@@ -1,13 +1,13 @@
 # Milon TypeScript SDK
 
-`@milon/jssdk` is Milon's TypeScript/JavaScript SDK for creating and signing transactions, working with application IDLs, and calling the Milon invoke API.
+`@milonlabs/jssdk` is Milon's TypeScript/JavaScript SDK for creating and signing transactions, working with application IDLs, and calling the Milon invoke API.
 
 ## Installation
 
 ```bash
-npm install @milon/jssdk
+npm install @milonlabs/jssdk
 # or
-pnpm add @milon/jssdk
+pnpm add @milonlabs/jssdk
 ```
 
 Requirements: Node.js 20.19+, ESM, and TypeScript 5.4+ for TypeScript projects.
@@ -24,7 +24,7 @@ import {
   SecretKey,
   Transaction,
   bytesToHex,
-} from "@milon/jssdk";
+} from "@milonlabs/jssdk";
 
 const secretKey = SecretKey.generateClassical();
 const publicKey = await secretKey.ed25519Public();
@@ -71,7 +71,7 @@ Use `setNetwork(Network.DEVNET)` for lower-level APIs that share global chain st
 Common types are exported from the package root:
 
 ```ts
-import { Address, IdlName, IdlProvider, Transaction } from "@milon/jssdk";
+import { Address, IdlName, IdlProvider, Transaction } from "@milonlabs/jssdk";
 ```
 
 Module entry points are also available: `crypto`, `resource`, `transaction`, `transaction-json`, `app`, `executor`, `chain`, `utils`, `idl`, `bcs`, `postcard`, and `serde`.
@@ -107,7 +107,7 @@ const decoded = provider.Mint.arg(mintBytes).decode;
 
 Built-in providers include `System`, `Account`, `Token`, `Staking`, `Identity`, `Sftoken`, `Dex`, `Validator`, `Keyless`, `Social`, `Funds`, `Commission`, and `Demo`. `IdlRegistry` decodes resources, events, simulation results, and transaction histories. Register custom IDLs before decoding unknown type tags.
 
-`Keyless.Authenticate` takes one `auth: Groth16Auth` argument. The removed `AuthenticateZk` and `BindZk` APIs are not supported. Token and Social Hongbao flows, social-follow APIs, and Sftoken total-balance methods are exposed through the current built-in IDLs.
+`Keyless.Authenticate` takes one `auth: Groth16Auth` argument. The removed `AuthenticateZk` and `BindZk` APIs are not supported. Hongbao, Social community Hongbao, social-follow APIs, and Sftoken total-balance methods are exposed through the current built-in IDLs.
 
 ### Keyless validator JWK reports
 
@@ -129,7 +129,11 @@ Application fee events use `Funds.FeeDebited` and `Funds.FeeDistributed`; they r
 
 DEVNET faucet funding is now `1 MIL` per claim (`1_000_000` base units), down from the earlier `10,000 MIL` allocation. Test and onboarding flows must not assume the prior amount.
 
-Expired Hongbao flows now support `ScheduleHongbaoRefund(hongbaoId)` followed by the sponsored `RunHongbaoRefund(hongbaoId)` task. The Token IDL also exposes the refund task state, queue resources, and `HongbaoRefunded` event through `IdlRegistry`.
+Hongbao is a standalone app (ID 13), available through `HongbaoMethods` or `new IdlProvider(IdlName.Hongbao)`. When creating a Hongbao, pass `prize: { variant: "Token", value: { asset: tokenAddress } }`. The Social `CreateCommunityHongbao` IDL instruction also takes `prize` in this format.
+
+The previous `TokenMethods` Hongbao helpers forward to the Hongbao app, and the creation helpers still accept `token`. Direct IDL callers should switch from `IdlName.Token` to `IdlName.Hongbao` when building Hongbao instructions.
+
+Expired Hongbao flows support `ScheduleHongbaoRefund(hongbaoId)` followed by the sponsored `RunHongbaoRefund(hongbaoId)` task. The Hongbao IDL exposes the refund task state, queue resources, and the `HongbaoCreated` and `HongbaoRefunded` events through `IdlRegistry`.
 
 ## JSON transactions
 
@@ -140,7 +144,7 @@ Use `viewJsonToPostcard()` only for IDL View methods. For a low-level view reque
 ### Entry JSON example
 
 ```ts
-import { Network, submitTransactionJson } from "@milon/jssdk";
+import { Network, submitTransactionJson } from "@milonlabs/jssdk";
 
 const result = await submitTransactionJson(Network.DEVNET, {
   app: "Token",
@@ -165,7 +169,7 @@ The codec does not read private keys or sign automatically. Validate and display
 ### View JSON example
 
 ```ts
-import { executeViewJson, Network } from "@milon/jssdk";
+import { executeViewJson, Network } from "@milonlabs/jssdk";
 
 const response = await executeViewJson(Network.DEVNET, {
   app: "Token",
@@ -223,12 +227,15 @@ The root export provides `Account` and `Token` namespaces. Builders return descr
 
 Useful high-level methods include `getBlockHead`, `getTxByHash`, `getAccount`, `getResource`, `get_resource_path_by_hash`, `get_access_value`, `get_resource_list_by_hash`, `nodeCapability`, and `validatorLocations`.
 
+- `getBlockHead()` returns the Base58 `genesisHash` (the hash of block zero) when the node provides it. The previous `stateHash` name is a deprecated alias.
+- `getAccount()` returns signer records in `response.body.signers` on current nodes. Each record includes its index, weight, and either a typed public key or a Keyless address seed. Older nodes only return `response.body.pubkeysBs58`; this field also lists the public-key signers on current nodes.
+
 `getTxByHash` accepts a 32-byte transaction hash or 12-byte transaction ID and returns decoded history on success. `get_resource_path_by_hash` accepts an 18-byte resource hash directly; when given a 32-byte transaction hash, it resolves the transaction's changed resources and returns their paths as a batch result. `get_resource_list_by_hash` resolves and decodes inline and external resource values, retaining external blob metadata.
 
 ### RPC example and timeouts
 
 ```ts
-import { ClientHandler, Network, RpcMethodEnum } from "@milon/jssdk";
+import { ClientHandler, Network, RpcMethodEnum } from "@milonlabs/jssdk";
 
 const client = new ClientHandler(Network.DEVNET, { timeoutMs: 10_000 });
 const response = await client.request({ method: RpcMethodEnum.chain_head, body: [] });

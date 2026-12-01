@@ -166,6 +166,8 @@ export {
   TxHistoryInclusionProof,
 } from "../executor/wire";
 export type {
+  AccountSignerIdentity,
+  AccountSignerView,
   AccessValueData,
   AccessValueEntry,
   ApiFailure,
