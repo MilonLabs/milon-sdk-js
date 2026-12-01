@@ -1,5 +1,7 @@
 export * as AccountMethods from "./account/index";
 export * as TokenMethods from "./token/index";
+export * as HongbaoMethods from "./hongbao/index";
+export type { HongbaoAllocation, HongbaoPrize, HongbaoRules } from "./hongbao/index";
 export * as AvatarMethods from "./avatar/index";
 export {
   getDIDAvatar,

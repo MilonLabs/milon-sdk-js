@@ -61,6 +61,11 @@
       "name": "commission"
     },
     {
+      "app_id": 13,
+      "idl": "./hongbao.idl.json",
+      "name": "hongbao"
+    },
+    {
       "app_id": 254,
       "idl": "./demo.idl.json",
       "name": "demo"

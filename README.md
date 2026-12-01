@@ -107,7 +107,7 @@ const decoded = provider.Mint.arg(mintBytes).decode;
 
 Built-in providers include `System`, `Account`, `Token`, `Staking`, `Identity`, `Sftoken`, `Dex`, `Validator`, `Keyless`, `Social`, `Funds`, `Commission`, and `Demo`. `IdlRegistry` decodes resources, events, simulation results, and transaction histories. Register custom IDLs before decoding unknown type tags.
 
-`Keyless.Authenticate` takes one `auth: Groth16Auth` argument. The removed `AuthenticateZk` and `BindZk` APIs are not supported. Token and Social Hongbao flows, social-follow APIs, and Sftoken total-balance methods are exposed through the current built-in IDLs.
+`Keyless.Authenticate` takes one `auth: Groth16Auth` argument. The removed `AuthenticateZk` and `BindZk` APIs are not supported. Hongbao, Social community Hongbao, social-follow APIs, and Sftoken total-balance methods are exposed through the current built-in IDLs.
 
 ### Keyless validator JWK reports
 
@@ -129,7 +129,11 @@ Application fee events use `Funds.FeeDebited` and `Funds.FeeDistributed`; they r
 
 DEVNET faucet funding is now `1 MIL` per claim (`1_000_000` base units), down from the earlier `10,000 MIL` allocation. Test and onboarding flows must not assume the prior amount.
 
-Expired Hongbao flows now support `ScheduleHongbaoRefund(hongbaoId)` followed by the sponsored `RunHongbaoRefund(hongbaoId)` task. The Token IDL also exposes the refund task state, queue resources, and `HongbaoRefunded` event through `IdlRegistry`.
+Hongbao is a standalone app (ID 13), available through `HongbaoMethods` or `new IdlProvider(IdlName.Hongbao)`. When creating a Hongbao, pass `prize: { variant: "Token", value: { asset: tokenAddress } }`. The Social `CreateCommunityHongbao` IDL instruction also takes `prize` in this format.
+
+The previous `TokenMethods` Hongbao helpers forward to the Hongbao app, and the creation helpers still accept `token`. Direct IDL callers should switch from `IdlName.Token` to `IdlName.Hongbao` when building Hongbao instructions.
+
+Expired Hongbao flows support `ScheduleHongbaoRefund(hongbaoId)` followed by the sponsored `RunHongbaoRefund(hongbaoId)` task. The Hongbao IDL exposes the refund task state, queue resources, and the `HongbaoCreated` and `HongbaoRefunded` events through `IdlRegistry`.
 
 ## JSON transactions
 
@@ -222,6 +226,9 @@ The root export provides `Account` and `Token` namespaces. Builders return descr
 `ClientHandler` is the low-level invoke client. It defaults to `Network.DEVNET`, preserves the selected network for subsequent requests, and accepts shared `fetchImpl`, `requestId`, and timeout settings.
 
 Useful high-level methods include `getBlockHead`, `getTxByHash`, `getAccount`, `getResource`, `get_resource_path_by_hash`, `get_access_value`, `get_resource_list_by_hash`, `nodeCapability`, and `validatorLocations`.
+
+- `getBlockHead()` returns the Base58 `genesisHash` (the hash of block zero) when the node provides it. The previous `stateHash` name is a deprecated alias.
+- `getAccount()` returns signer records in `response.body.signers` on current nodes. Each record includes its index, weight, and either a typed public key or a Keyless address seed. Older nodes only return `response.body.pubkeysBs58`; this field also lists the public-key signers on current nodes.
 
 `getTxByHash` accepts a 32-byte transaction hash or 12-byte transaction ID and returns decoded history on success. `get_resource_path_by_hash` accepts an 18-byte resource hash directly; when given a 32-byte transaction hash, it resolves the transaction's changed resources and returns their paths as a batch result. `get_resource_list_by_hash` resolves and decodes inline and external resource values, retaining external blob metadata.
 

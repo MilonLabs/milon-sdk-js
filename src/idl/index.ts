@@ -151,6 +151,7 @@ export enum IdlName {
   Social = "social-10",
   Funds = "funds-11",
   Commission = "commission-12",
+  Hongbao = "hongbao-13",
   Demo = "demo-254",
 }
 

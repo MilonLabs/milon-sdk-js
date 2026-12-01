@@ -3,6 +3,7 @@ import type { BytesLike, U64Like } from "../../crypto/bytes";
 import type { SignatureLike } from "../../crypto/signature";
 import { IdlName, IdlProvider } from "../../idl/index";
 import { buildEntry, buildView, type EntryOptions, type ViewOptions } from "../common";
+import * as Hongbao from "../hongbao/index";
 
 const provider = new IdlProvider(IdlName.Token);
 
@@ -15,14 +16,9 @@ export interface TokenMetadata {
 }
 
 export type ComplianceMode = "All" | "Any";
-export interface HongbaoRules {
-  credentialId?: string;
-  recipients?: AddressLike[];
-  expiresAtMs?: U64Like;
-}
-/** @deprecated Use `HongbaoRules`. */
-export type GiftRules = HongbaoRules;
-export type HongbaoAllocation = "Equal" | "Lucky";
+export type { HongbaoAllocation, HongbaoRules } from "../hongbao/index";
+/** @deprecated Use HongbaoRules from the Hongbao app. */
+export type GiftRules = Hongbao.HongbaoRules;
 
 /** One recipient's vesting schedule. Amounts and periods are encoded as u64. */
 export interface VestingRecipient {
@@ -283,82 +279,43 @@ export function claimFaucet(params: EntryOptions & { claimer: AddressLike }) {
   }, null);
 }
 
-export function createEqualHongbao(params: EntryOptions & TokenParam & {
-  creator: AddressLike; totalAmount: U64Like; claimCount: U64Like; rules: HongbaoRules; message?: string | null;
-}) {
-  return hongbaoEntry("CreateEqualHongbao", params);
+type LegacyHongbaoParams<T extends { prize: Hongbao.HongbaoPrize }> = Omit<T, "prize"> & TokenParam;
+
+/** @deprecated Use HongbaoMethods.createEqualHongbao with a typed prize. */
+export function createEqualHongbao(params: LegacyHongbaoParams<Parameters<typeof Hongbao.createEqualHongbao>[0]>) {
+  const { token, ...options } = params;
+  return Hongbao.createEqualHongbao({ ...options, prize: { variant: "Token", value: { asset: token } } });
 }
 
-export function createLuckyHongbao(params: EntryOptions & TokenParam & {
-  creator: AddressLike; totalAmount: U64Like; claimCount: U64Like; rules: HongbaoRules; message?: string | null;
-}) {
-  return hongbaoEntry("CreateLuckyHongbao", params);
+/** @deprecated Use HongbaoMethods.createLuckyHongbao with a typed prize. */
+export function createLuckyHongbao(params: LegacyHongbaoParams<Parameters<typeof Hongbao.createLuckyHongbao>[0]>) {
+  const { token, ...options } = params;
+  return Hongbao.createLuckyHongbao({ ...options, prize: { variant: "Token", value: { asset: token } } });
 }
 
-/** Creates a Hongbao restricted to holders of every listed VC credential. */
-export function createCredentialHongbao(params: EntryOptions & TokenParam & {
-  creator: AddressLike; totalAmount: U64Like; claimCount: U64Like;
-  allocation: HongbaoAllocation; credentialIds: readonly string[];
-  expiresAtMs?: U64Like | null; message?: string | null;
-}) {
-  return entry("CreateCredentialHongbao", params, {
-    creator: new Signer(params.creator),
-    token: Address.from(params.token),
-    total_amount: BigInt(params.totalAmount),
-    claim_count: BigInt(params.claimCount),
-    allocation: params.allocation,
-    credential_ids: [...params.credentialIds],
-    expires_at_ms: params.expiresAtMs == null ? null : BigInt(params.expiresAtMs),
-    message: params.message ?? null,
-  }, params.creator);
+/** @deprecated Use HongbaoMethods.createCredentialHongbao with a typed prize. */
+export function createCredentialHongbao(params: LegacyHongbaoParams<Parameters<typeof Hongbao.createCredentialHongbao>[0]>) {
+  const { token, ...options } = params;
+  return Hongbao.createCredentialHongbao({ ...options, prize: { variant: "Token", value: { asset: token } } });
 }
 
-export function createSftHongbao(params: EntryOptions & TokenParam & {
-  creator: AddressLike; totalAmount: U64Like; claimCount: U64Like; allocation: HongbaoAllocation;
-  sft: AddressLike; minAmount: U64Like; expiresAtMs?: U64Like | null; message?: string | null;
-}) {
-  return entry("CreateSftHongbao", params, {
-    creator: new Signer(params.creator),
-    token: Address.from(params.token),
-    total_amount: BigInt(params.totalAmount),
-    claim_count: BigInt(params.claimCount),
-    allocation: params.allocation,
-    sft: Address.from(params.sft),
-    min_amount: BigInt(params.minAmount),
-    expires_at_ms: params.expiresAtMs == null ? null : BigInt(params.expiresAtMs),
-    message: params.message ?? null,
-  }, params.creator);
+/** @deprecated Use HongbaoMethods.createSftHongbao with a typed prize. */
+export function createSftHongbao(params: LegacyHongbaoParams<Parameters<typeof Hongbao.createSftHongbao>[0]>) {
+  const { token, ...options } = params;
+  return Hongbao.createSftHongbao({ ...options, prize: { variant: "Token", value: { asset: token } } });
 }
 
-export function claimHongbao(params: EntryOptions & { claimant: AddressLike; hongbaoId: AddressLike }) {
-  return entry("ClaimHongbao", { ...params, payer: null }, {
-    claimant: new Signer(params.claimant), hongbao_id: Address.from(params.hongbaoId),
-  }, null);
-}
-
-export function refundHongbao(params: EntryOptions & { hongbaoId: AddressLike }) {
-  return entry("RefundHongbao", params, { hongbao_id: Address.from(params.hongbaoId) });
-}
-
-/** Schedules an expired Hongbao refund for automatic processing. */
-export function scheduleHongbaoRefund(params: EntryOptions & { hongbaoId: AddressLike }) {
-  return entry("ScheduleHongbaoRefund", params, {
-    hongbao_id: Address.from(params.hongbaoId),
-  });
-}
-
-/** Runs a sponsored Hongbao refund task. */
-export function runHongbaoRefund(params: EntryOptions & { hongbaoId: AddressLike }) {
-  return entry("RunHongbaoRefund", { ...params, payer: null }, {
-    hongbao_id: Address.from(params.hongbaoId),
-  }, null);
-}
-
-export function runHongbaoCleanup(params: EntryOptions & { hongbaoId: AddressLike }) {
-  return entry("RunHongbaoCleanup", { ...params, payer: null }, {
-    hongbao_id: Address.from(params.hongbaoId),
-  }, null);
-}
+export {
+  claimHongbao,
+  refundHongbao,
+  scheduleHongbaoRefund,
+  runHongbaoRefund,
+  runHongbaoCleanup,
+  hongbaoMessage,
+  hongbaoInfo,
+  hongbaoSettlement,
+  canClaimHongbao,
+} from "../hongbao/index";
 
 export function createVesting(params: EntryOptions & TokenParam & {
   creator: AddressLike;
@@ -438,24 +395,6 @@ export function faucetCooldownRemaining(params: ViewOptions & { account: Address
   });
 }
 
-export function hongbaoMessage(params: ViewOptions & { hongbaoId: AddressLike }) {
-  return view("HongbaoMessage", { hongbao_id: Address.from(params.hongbaoId) });
-}
-
-export function hongbaoInfo(params: ViewOptions & { hongbaoId: AddressLike }) {
-  return view("HongbaoInfo", { hongbao_id: Address.from(params.hongbaoId) });
-}
-
-export function hongbaoSettlement(params: ViewOptions & { hongbaoId: AddressLike }) {
-  return view("HongbaoSettlement", { hongbao_id: Address.from(params.hongbaoId) });
-}
-
-export function canClaimHongbao(params: ViewOptions & { hongbaoId: AddressLike; claimant: AddressLike }) {
-  return view("CanClaimHongbao", {
-    hongbao_id: Address.from(params.hongbaoId), claimant: Address.from(params.claimant),
-  });
-}
-
 export function vestingInfo(params: ViewOptions & { vestingId: AddressLike }) {
   return view("VestingInfo", { vesting_id: Address.from(params.vestingId) });
 }
@@ -468,22 +407,6 @@ export function vestingClaimable(params: ViewOptions & {
     vesting_id: Address.from(params.vestingId),
     recipient: Address.from(params.recipient),
   });
-}
-
-function hongbaoEntry(
-  method: "CreateEqualHongbao" | "CreateLuckyHongbao",
-  params: EntryOptions & TokenParam & { creator: AddressLike; totalAmount: U64Like; claimCount: U64Like; rules: HongbaoRules; message?: string | null },
-) {
-  return entry(method, params, {
-    creator: new Signer(params.creator), token: Address.from(params.token),
-    total_amount: BigInt(params.totalAmount), claim_count: BigInt(params.claimCount),
-    rules: {
-      credential_id: params.rules.credentialId,
-      recipients: (params.rules.recipients ?? []).map(Address.from),
-      expires_at_ms: params.rules.expiresAtMs === undefined ? undefined : BigInt(params.rules.expiresAtMs),
-    },
-    message: params.message ?? null,
-  }, params.creator);
 }
 
 function entry(

@@ -105,15 +105,16 @@ export async function getBlockHead(network: Network = Network.DEVNET) {
 
   if (res.status === 0) {
     const blockHead = res.body;
+    const genesisHash = blockHead.genesisHash && bytesToBs58(blockHead.genesisHash);
     return {
       postcardData: res.postcardData,
       chainId: blockHead.chainId,
       blockHeight: blockHead.blockHeight,
       blockHash: bytesToBs58(blockHead.blockHash),
       timestampMsecs: blockHead.timestampMsecs,
-      ...(blockHead.stateHash === undefined
+      ...(genesisHash === undefined
         ? {}
-        : { stateHash: bytesToBs58(blockHead.stateHash) }),
+        : { genesisHash, stateHash: genesisHash }),
       request_id: res.request_id,
     };
   } else {

@@ -1,4 +1,4 @@
-import { Address, assertBytes, bytesToHex, type BytesLike, type U64Like } from "../crypto/index";
+import { Address, PublicKey, assertBytes, bytesToHex, type BytesLike, type U64Like } from "../crypto/index";
 import { PostcardDeserializer, PostcardSerializer } from "../postcard/index";
 
 export const MIME_POSTCARD = "application/x-milon+postcard";
@@ -138,8 +138,13 @@ export class ChainHead {
   readonly blockHeight: bigint;
   readonly blockHash: Uint8Array;
   readonly timestampMsecs: bigint;
-  /** State-root hash reported by current nodes; absent on legacy nodes. */
-  readonly stateHash: Uint8Array | undefined;
+  /** Hash of block zero. Legacy nodes may omit it. */
+  readonly genesisHash: Uint8Array | undefined;
+
+  /** @deprecated Use genesisHash. This field was previously misnamed. */
+  get stateHash(): Uint8Array | undefined {
+    return this.genesisHash;
+  }
 
   constructor({
     chainId,
@@ -147,20 +152,23 @@ export class ChainHead {
     blockHash,
     timestampMsecs,
     stateHash,
+    genesisHash = stateHash,
   }: {
     chainId: U64Like;
     blockHeight: U64Like;
     blockHash: BytesLike;
     timestampMsecs: U64Like;
+    genesisHash?: BytesLike;
+    /** @deprecated Use genesisHash. */
     stateHash?: BytesLike;
   }) {
     this.chainId = BigInt(chainId);
     this.blockHeight = BigInt(blockHeight);
     this.blockHash = assertBytes(blockHash, 32, "blockHash");
     this.timestampMsecs = BigInt(timestampMsecs);
-    this.stateHash = stateHash === undefined
+    this.genesisHash = genesisHash === undefined
       ? undefined
-      : assertBytes(stateHash, 32, "stateHash");
+      : assertBytes(genesisHash, 32, "genesisHash");
   }
 
   static fromPostcard(bytes: BytesLike): ChainHead {
@@ -176,16 +184,13 @@ export class ChainHead {
     const blockHash = d.deserializeFixedBytes(32);
     const timestampMsecs = d.deserializeU64();
 
-    // `state_hash` was appended to ChainHead after the original four fields.
-    // Accept both wire versions while requiring the complete 32-byte hash when
-    // the newer field is present.
-    const stateHash = d.remaining === 0 ? undefined : d.deserializeFixedBytes(32);
+    const genesisHash = d.remaining === 0 ? undefined : d.deserializeFixedBytes(32);
     return new ChainHead({
       chainId,
       blockHeight,
       blockHash,
       timestampMsecs,
-      ...(stateHash === undefined ? {} : { stateHash }),
+      ...(genesisHash === undefined ? {} : { genesisHash }),
     });
   }
 
@@ -194,64 +199,127 @@ export class ChainHead {
     block_height: string;
     block_hash: string;
     timestamp_msecs: string;
+    genesis_hash?: string;
+    /** @deprecated Use genesis_hash. */
     state_hash?: string;
   } {
+    const genesisHash = this.genesisHash && bytesToHex(this.genesisHash);
     return {
       chain_id: this.chainId.toString(),
       block_height: this.blockHeight.toString(),
       block_hash: bytesToHex(this.blockHash),
       timestamp_msecs: this.timestampMsecs.toString(),
-      ...(this.stateHash === undefined ? {} : { state_hash: bytesToHex(this.stateHash) }),
+      ...(genesisHash === undefined ? {} : { genesis_hash: genesisHash, state_hash: genesisHash }),
     };
   }
 }
+
+export type AccountSignerIdentity =
+  | { kind: "publicKey"; publicKey: PublicKey }
+  | { kind: "keyless"; addressSeed: Uint8Array };
+
+export interface AccountSignerView {
+  index: number;
+  weight: number;
+  identity: AccountSignerIdentity;
+}
+
+// Rust SignerIdentityView's first four variants contain fixed-size public keys.
+const ACCOUNT_SIGNER_PUBLIC_KEY_LENGTHS = [33, 32, 48, 897] as const;
 
 export class AccountView {
   readonly address: Address;
   readonly threshold: number;
   readonly pubkeysBs58: string[];
+  /** Legacy RPC responses do not report signer indexes or weights. */
+  readonly signers: readonly AccountSignerView[] | undefined;
 
   constructor({
     address,
     threshold,
-    pubkeysBs58,
+    pubkeysBs58 = [],
+    signers,
   }: {
     address: Address | BytesLike;
     threshold: number;
-    pubkeysBs58: string[];
+    pubkeysBs58?: string[];
+    signers?: readonly AccountSignerView[];
   }) {
     this.address = Address.from(address);
     this.threshold = threshold;
-    this.pubkeysBs58 = [...pubkeysBs58];
+    this.signers = signers && [...signers];
+    this.pubkeysBs58 = signers
+      ? signers.flatMap(({ identity }) =>
+        identity.kind === "publicKey" ? [identity.publicKey.toBs58()] : [])
+      : [...pubkeysBs58];
   }
 
   static fromPostcard(bytes: BytesLike): AccountView {
-    const d = new PostcardDeserializer(bytes);
-    const view = AccountView.deserialize(d);
-    d.assertEnd();
-    return view;
+    try {
+      const d = new PostcardDeserializer(bytes);
+      const view = AccountView.deserialize(d);
+      d.assertEnd();
+      return view;
+    } catch (currentError) {
+      // Older nodes returned a vector of Base58 strings after the threshold.
+      try {
+        const d = new PostcardDeserializer(bytes);
+        const address = d.deserializeFixedBytes(Address.LENGTH);
+        const threshold = d.deserializeU8();
+        const count = d.deserializeU32();
+        const pubkeysBs58: string[] = [];
+        for (let i = 0; i < count; i += 1) {
+          const key = d.deserializeStr();
+          if (!/^[1-9A-HJ-NP-Za-km-z]+$/.test(key)) throw currentError;
+          pubkeysBs58.push(key);
+        }
+        d.assertEnd();
+        return new AccountView({ address, threshold, pubkeysBs58 });
+      } catch {
+        throw currentError;
+      }
+    }
   }
 
   static deserialize(d: PostcardDeserializer): AccountView {
     const address = d.deserializeFixedBytes(Address.LENGTH);
     const threshold = d.deserializeU8();
-    const pubkeyCount = d.deserializeU32();
-    const pubkeysBs58 = [];
-    for (let i = 0; i < pubkeyCount; i += 1) {
-      pubkeysBs58.push(d.deserializeStr());
+    const count = d.deserializeU32();
+    const signers: AccountSignerView[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const index = d.deserializeU8();
+      const weight = d.deserializeU8();
+      const tag = d.deserializeEnumVariant();
+      if (tag === 4) {
+        signers.push({ index, weight, identity: { kind: "keyless", addressSeed: d.deserializeFixedBytes(32) } });
+        continue;
+      }
+      const length = ACCOUNT_SIGNER_PUBLIC_KEY_LENGTHS[tag];
+      if (length === undefined) throw new Error(`invalid account signer identity variant: ${tag}`);
+      const publicKey = PublicKey.fromBytes(d.deserializeFixedBytes(length));
+      signers.push({ index, weight, identity: { kind: "publicKey", publicKey } });
     }
     return new AccountView({
       address,
       threshold,
-      pubkeysBs58,
+      signers,
     });
   }
 
-  toJSON(): { address: string; threshold: number; pubkeys_bs58: string[] } {
+  toJSON() {
     return {
       address: this.address.toJSON(),
       threshold: this.threshold,
       pubkeys_bs58: [...this.pubkeysBs58],
+      ...(this.signers && {
+        signers: this.signers.map(({ index, weight, identity }) => ({
+          index,
+          weight,
+          identity: identity.kind === "keyless"
+            ? { kind: identity.kind, address_seed: bytesToHex(identity.addressSeed) }
+            : { kind: identity.kind, public_key: identity.publicKey.toJSON() },
+        })),
+      }),
     };
   }
 }
@@ -346,9 +414,11 @@ export class EventsByTxHashResponse {
 export class BlockView {
   readonly number: bigint;
   readonly epoch: bigint;
+  readonly slot: bigint;
   readonly hash: Uint8Array;
   readonly prevHash: Uint8Array;
   readonly stateHash: Uint8Array;
+  readonly membershipHash: Uint8Array;
   readonly txRoot: Uint8Array;
   readonly txCount: number;
   readonly timestamp: bigint;
@@ -356,27 +426,33 @@ export class BlockView {
   constructor({
     number,
     epoch,
+    slot,
     hash,
     prevHash,
     stateHash,
+    membershipHash,
     txRoot,
     txCount,
     timestamp,
   }: {
     number: U64Like;
     epoch: U64Like;
+    slot: U64Like;
     hash: BytesLike;
     prevHash: BytesLike;
     stateHash: BytesLike;
+    membershipHash: BytesLike;
     txRoot: BytesLike;
     txCount: number;
     timestamp: U64Like;
   }) {
     this.number = BigInt(number);
     this.epoch = BigInt(epoch);
+    this.slot = BigInt(slot);
     this.hash = assertBytes(hash, 32, "blockHash");
     this.prevHash = assertBytes(prevHash, 32, "prevHash");
     this.stateHash = assertBytes(stateHash, 32, "stateHash");
+    this.membershipHash = assertBytes(membershipHash, 32, "membershipHash");
     this.txRoot = assertBytes(txRoot, 32, "txRoot");
     this.txCount = txCount;
     this.timestamp = BigInt(timestamp);
@@ -392,9 +468,11 @@ export class BlockView {
   static deserialize(d: PostcardDeserializer): BlockView {
     const number = d.deserializeU64();
     const epoch = d.deserializeU64();
+    const slot = d.deserializeU64();
     const hash = d.deserializeFixedBytes(32);
     const prevHash = d.deserializeFixedBytes(32);
     const stateHash = d.deserializeFixedBytes(32);
+    const membershipHash = d.deserializeFixedBytes(32);
     const txRoot = d.deserializeFixedBytes(32);
     const txCount = d.deserializeU32();
     const timestamp = d.deserializeU64();
@@ -402,9 +480,11 @@ export class BlockView {
     return new BlockView({
       number,
       epoch,
+      slot,
       hash,
       prevHash,
       stateHash,
+      membershipHash,
       txRoot,
       txCount,
       timestamp,
@@ -414,9 +494,11 @@ export class BlockView {
   toJSON(): {
     number: string;
     epoch: string;
+    slot: string;
     hash: string;
     prev_hash: string;
     state_hash: string;
+    membership_hash: string;
     tx_root: string;
     tx_count: number;
     timestamp: string;
@@ -424,9 +506,11 @@ export class BlockView {
     return {
       number: this.number.toString(),
       epoch: this.epoch.toString(),
+      slot: this.slot.toString(),
       hash: bytesToHex(this.hash),
       prev_hash: bytesToHex(this.prevHash),
       state_hash: bytesToHex(this.stateHash),
+      membership_hash: bytesToHex(this.membershipHash),
       tx_root: bytesToHex(this.txRoot),
       tx_count: this.txCount,
       timestamp: this.timestamp.toString(),
